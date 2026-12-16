@@ -1,6 +1,6 @@
 import { assertAllowedOrigin, corsHeaders, jsonResponse } from "../_shared/cors.ts";
 import { previewLifecycleEmail, sendLifecycleEmail } from "../_shared/lifecycle-email.ts";
-import { safeError, supabaseFetch } from "../_shared/neon-membership.ts";
+import { getMemberships, hasEligibleMembership, safeError, supabaseFetch } from "../_shared/neon-membership.ts";
 import { readJson } from "../_shared/validation.ts";
 
 declare const Deno: {
@@ -51,6 +51,13 @@ async function queueBatch(campaignId: string, actor: string, authorization: stri
       const member = eligibility.rows[0];
       if (!member || member.email !== recipient.email || member.neon_account_id !== recipient.neon_account_id) {
         await claimOrFinish("finish", campaignId, actor, { id, claimId, status: "skipped", reason: "Eligibility or identity changed before sending." });
+        continue;
+      }
+      const memberships = await getMemberships(String(recipient.neon_account_id));
+      if (!hasEligibleMembership(memberships)) {
+        await claimOrFinish("finish", campaignId, actor, {
+          id, claimId, status: "skipped", reason: "Neon no longer reports an eligible membership.",
+        });
         continue;
       }
       const delivery = await sendLifecycleEmail({

@@ -196,8 +196,8 @@ export function HubEnrollmentStatus({ showRoster = false, invitations = false }:
             <Button variant="ghost" size="sm" disabled={selectionBusy || !selected.length} onClick={() => setSelected([])}>Clear selection</Button>
             <HubInvitationCampaign keys={selected} cooldown={cooldown} />
           </div>}
-          {report && <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+          {report && <div className="max-w-full overflow-x-auto">
+            <table className="w-full min-w-[68rem] text-left text-sm">
               <thead><tr>{invitations && <th className="p-2">Select</th>}{["Name and email", "Neon IDs", "Membership", "Hub account", "Hub profile", "Invitation", "Joined", "Last activity", "Reconciliation", "Petitions", "Points"].map((label) => (
                 <th key={label} className="p-2">{label}</th>
               ))}</tr></thead>

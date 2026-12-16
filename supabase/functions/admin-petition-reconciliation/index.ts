@@ -389,11 +389,11 @@ async function invitationActivity(candidate: PetitionCandidate, neonAccountId: s
 }
 
 async function candidateRows(limit = 100) {
-  const submissionsRes = await supabaseFetch(`gpe_form_submissions?select=*&order=created_at.desc&limit=${Math.min(Math.max(limit * 4, limit), 500)}`);
+  const submissionsRes = await supabaseFetch(`gpe_form_submissions?select=*&test_archived=eq.false&order=created_at.desc&limit=${Math.min(Math.max(limit * 4, limit), 500)}`);
   if (!submissionsRes.ok) throw new Error("Could not load form submissions.");
   const submissions = (await submissionsRes.json() as SubmissionRow[]).filter(isActionNetworkSubmission);
 
-  const leadRes = await supabaseFetch(`lead_actions?select=*,constituent_leads(email_normalized,first_name,last_name,neon_account_id,hub_profile_id,membership_state,hub_access)&provider=eq.action_network&order=created_at.desc&limit=${Math.min(Math.max(limit, 20), 500)}`);
+  const leadRes = await supabaseFetch(`lead_actions?select=*,constituent_leads(email_normalized,first_name,last_name,neon_account_id,hub_profile_id,membership_state,hub_access)&provider=eq.action_network&test_archived=eq.false&order=created_at.desc&limit=${Math.min(Math.max(limit, 20), 500)}`);
   const leadActions = leadRes.ok ? await leadRes.json() as LeadActionRow[] : [];
   const registry = await loadRegistry();
 

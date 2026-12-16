@@ -34,7 +34,7 @@ type NeonStatusFilter = "all" | "linked" | "missing_neon" | "active" | "expired"
 type ReconciliationFilter = "all" | "matched" | "missing_hub" | "missing_neon" | "needs_reconciliation" | "unmatched";
 type CampStatusFilter = "all" | "none" | "registered" | "active" | "inactive" | "withdrawn";
 type PointsFilter = "all" | "has_points" | "no_points" | "pending_points";
-type ActivityFilter = "all" | "recent" | "inactive" | "incomplete_signup" | "pending_invite";
+type ActivityFilter = "test_records" | "all" | "recent" | "inactive" | "incomplete_signup" | "pending_invite";
 type SortKey = "last_activity_desc" | "name_asc" | "joined_desc" | "points_desc" | "reconciliation";
 
 type AwardDraft = {
@@ -132,6 +132,7 @@ export default function AdminHubMembers() {
   const [reconciliationStatus, setReconciliationStatus] = useState<ReconciliationFilter>("all");
   const [campStatus, setCampStatus] = useState<CampStatusFilter>("all");
   const [pointsFilter, setPointsFilter] = useState<PointsFilter>("all");
+  const [showTestRecords, setShowTestRecords] = useState(false);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
   const [sort, setSort] = useState<SortKey>("last_activity_desc");
   const [page, setPage] = useState(0);
@@ -162,20 +163,20 @@ export default function AdminHubMembers() {
           reconciliationStatus,
           campStatus,
           pointsFilter,
-          activityFilter,
+          activityFilter: showTestRecords ? "test_records" : activityFilter,
           sort,
         }),
         pointRules.length ? Promise.resolve(pointRules) : getPointRules(),
       ]);
       setRows(nextRows);
-      setPointRules(rules);
+      setPointRules((previous) => rules.length ? rules : previous);
     } catch (err) {
       setError(err);
       setRows([]);
     } finally {
       setLoading(false);
     }
-  }, [activityFilter, campStatus, hubStatus, neonStatus, page, pointRules, pointsFilter, query, reconciliationStatus, sort]);
+  }, [activityFilter, campStatus, hubStatus, neonStatus, page, pointRules, pointsFilter, query, reconciliationStatus, showTestRecords, sort]);
 
   useEffect(() => {
     void loadRoster();
@@ -306,6 +307,19 @@ export default function AdminHubMembers() {
     return String(error);
   }
 
+  function rowActions(row: AdminHubMemberRosterRow) {
+    return (
+      <div className="flex flex-wrap gap-2 [&>button]:min-w-20 [&>button]:shrink-0 [&>button]:whitespace-nowrap">
+        <Button size="sm" variant="outline" onClick={() => void openDetail(row.participant_key)}>Details</Button>
+        {row.profile_id && <Button size="sm" variant="outline" onClick={() => setEditingProfile(row.profile_id)}>Edit Profile</Button>}
+        <Button size="sm" disabled={!row.profile_id} onClick={() => openAward(row)}>
+          <Trophy className="mr-2 h-4 w-4" />
+          Award
+        </Button>
+      </div>
+    );
+  }
+
   const activeRules = pointRules.filter((rule) => rule.active);
 
   return (
@@ -330,6 +344,13 @@ export default function AdminHubMembers() {
 
         <NeonMembershipSync onRefreshed={() => void loadRoster()} />
         <HubEnrollmentStatus showRoster invitations />
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" checked={showTestRecords} onChange={(event) => {
+            setShowTestRecords(event.target.checked);
+            setPage(0);
+          }} />
+          Show Test Records
+        </label>
 
         {error && (
           <div className="rounded-[1.25rem] border-[3px] border-red-500 bg-red-100 p-4 text-sm font-bold text-red-800">
@@ -422,8 +443,8 @@ export default function AdminHubMembers() {
           <EmptyState illustration="clipboard" title="No Participants Found" description="Refresh the directory or adjust the search and filters." />
         ) : (
           <>
-            <div className="hidden overflow-x-auto rounded-[1.25rem] border-[3px] border-black bg-white lg:block">
-              <table className="min-w-full divide-y-2 divide-black text-sm">
+            <div className="hidden max-w-full overflow-x-auto rounded-[1.25rem] border-[3px] border-black bg-white lg:block">
+              <table className="w-full min-w-[72rem] divide-y-2 divide-black text-sm">
                 <thead className="bg-black text-left text-xs font-black uppercase text-white">
                   <tr>
                     <th className="px-3 py-3">Name</th>
@@ -433,7 +454,7 @@ export default function AdminHubMembers() {
                     <th className="px-3 py-3">Points</th>
                     <th className="px-3 py-3">Activity</th>
                     <th className="px-3 py-3">Identity</th>
-                    <th className="px-3 py-3 text-right">Actions</th>
+                    <th className="px-3 py-3 min-w-[12rem]">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-black/20">
@@ -447,45 +468,38 @@ export default function AdminHubMembers() {
                       </td>
                       <td className="px-3 py-3 break-all text-xs font-bold">{row.email || "No email"}</td>
                       <td className="px-3 py-3">
-                        <div className="flex max-w-[13rem] flex-wrap gap-1">
+                        <div className="flex min-w-[7rem] flex-wrap gap-1 [&>*]:whitespace-nowrap">
                           <Badge variant={statusVariant(row.hub_profile_status)}>{statusLabel(row.hub_profile_status)}</Badge>
                           <Badge variant="outline">{statusLabel(row.hub_account_status)}</Badge>
                           {row.invitation_status && <Badge variant="outline">invite {statusLabel(row.invitation_status)}</Badge>}
                         </div>
                       </td>
                       <td className="px-3 py-3">
-                        <div className="flex max-w-[13rem] flex-wrap gap-1">
+                        <div className="flex min-w-[7rem] flex-wrap gap-1 [&>*]:whitespace-nowrap">
                           <Badge variant={statusVariant(row.neon_account_status)}>{statusLabel(row.neon_account_status)}</Badge>
                           <Badge variant={statusVariant(row.neon_membership_status)}>{statusLabel(row.neon_membership_status)}</Badge>
                           {row.neon_account_id && <Badge variant="outline">{row.neon_account_id}</Badge>}
                           {row.neon_membership_id && <Badge variant="outline">Membership {row.neon_membership_id}</Badge>}
                         </div>
                       </td>
-                      <td className="px-3 py-3 text-xs font-black uppercase">
+                      <td className="px-3 py-3 whitespace-nowrap text-xs font-black uppercase">
                         <div>Hub {row.current_hub_points}</div>
                         <div>Season {row.current_season_points}</div>
                         <div>Camp {row.current_camp_points}</div>
                       </td>
-                      <td className="px-3 py-3 text-xs font-bold">
+                      <td className="px-3 py-3 whitespace-nowrap text-xs font-bold">
                         <div>{dateLabel(row.last_activity_at)}</div>
                         <div className="text-black/50">{row.past_actions_count} action{row.past_actions_count === 1 ? "" : "s"}</div>
                       </td>
                       <td className="px-3 py-3">
-                        <div className="flex max-w-[13rem] flex-wrap gap-1">
+                        <div className="flex min-w-[7rem] flex-wrap gap-1 [&>*]:whitespace-nowrap">
                           <Badge variant={statusVariant(row.reconciliation_status)}>{statusLabel(row.reconciliation_status)}</Badge>
                           <Badge variant="outline">{statusLabel(row.identity_confidence)}</Badge>
                           {row.camp_status && <Badge variant="outline">Camp {statusLabel(row.camp_status)}</Badge>}
                         </div>
                       </td>
                       <td className="px-3 py-3">
-                        <div className="flex justify-end gap-2">
-                          <Button size="sm" variant="outline" onClick={() => void openDetail(row.participant_key)}>Details</Button>
-                          {row.profile_id && <Button size="sm" variant="outline" onClick={() => setEditingProfile(row.profile_id)}>Edit Profile</Button>}
-                          <Button size="sm" disabled={!row.profile_id} onClick={() => openAward(row)}>
-                            <Trophy className="mr-2 h-4 w-4" />
-                            Award
-                          </Button>
-                        </div>
+                        {rowActions(row)}
                       </td>
                     </tr>
                   ))}
@@ -495,7 +509,7 @@ export default function AdminHubMembers() {
 
             <div className="grid gap-3 lg:hidden">
               {rows.map((row) => (
-                <button key={row.participant_key} type="button" onClick={() => void openDetail(row.participant_key)} className="rounded-[1.25rem] border-[3px] border-black bg-white p-4 text-left shadow-gpe-sm">
+                <div key={row.participant_key} className="min-w-0 rounded-[1.25rem] border-[3px] border-black bg-white p-4 text-left shadow-gpe-sm">
                   <div className="font-header text-2xl uppercase">{row.display_name}</div>
                   <div className="break-all text-sm font-bold text-black/60">{row.email || "No email"}</div>
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -508,7 +522,8 @@ export default function AdminHubMembers() {
                     <div className="rounded-lg border-2 border-black bg-cyan-50 p-2">Season {row.current_season_points}</div>
                     <div className="rounded-lg border-2 border-black bg-white p-2">{dateLabel(row.last_activity_at)}</div>
                   </div>
-                </button>
+                  <div className="mt-3">{rowActions(row)}</div>
+                </div>
               ))}
             </div>
 

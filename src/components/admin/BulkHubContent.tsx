@@ -20,13 +20,23 @@ export function BulkHubContent({ kind, onImported }: { kind: ImportKind; onImpor
   const selected = results.filter((result) => result.status === "ready" && !excluded.has(result.row));
   const publishing = selected.filter((result) => rows[result.row - 1]?.status?.toLowerCase() === "published").length;
 
-  function download() {
-    const url = URL.createObjectURL(new Blob([importColumns[kind].join(",") + "\r\n"], { type: "text/csv" }));
+  function downloadFile(file: Blob, extension: string) {
+    const url = URL.createObjectURL(file);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `hub-${kind}-template.csv`;
+    anchor.download = `hub-${kind}-template.${extension}`;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function downloadExcel() {
+    try {
+      const { createContentWorkbook } = await import("@/lib/admin-content-excel");
+      const buffer = await createContentWorkbook(kind);
+      downloadFile(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "xlsx");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not generate the Excel template.");
+    }
   }
 
   async function request(input: ImportRow[], batchId: string, confirmed: boolean) {
@@ -45,8 +55,12 @@ export function BulkHubContent({ kind, onImported }: { kind: ImportKind; onImpor
     setPublish(false);
     setExcluded(new Set());
     try {
-      if (file.size > 500000) throw new Error("CSV must be under 500 KB.");
-      const input = parseContentCsv(await file.text(), kind);
+      const extension = file.name.split(".").pop()?.toLowerCase();
+      if (extension !== "csv" && extension !== "xlsx") throw new Error("Choose a .csv or .xlsx file.");
+      if (file.size > (extension === "csv" ? 500000 : 2000000)) throw new Error("CSV files must be under 500 KB and Excel files under 2 MB.");
+      const input = extension === "xlsx"
+        ? await (await import("@/lib/admin-content-excel")).parseContentWorkbook(await file.arrayBuffer(), kind)
+        : parseContentCsv(await file.text(), kind);
       const batchId = crypto.randomUUID();
       const previewResults = await request(input, batchId, false);
       setRows(input);
@@ -80,13 +94,14 @@ export function BulkHubContent({ kind, onImported }: { kind: ImportKind; onImpor
       <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Bulk upload {labels[kind]}</DialogTitle>
-          <DialogDescription>Upload up to 100 rows. Leave status blank for drafts. Correct flagged rows in the CSV and upload it again, or import only the valid rows.</DialogDescription>
+          <DialogDescription>Upload up to 100 rows. Leave status blank for drafts. Correct flagged rows in the file and upload it again, or import only the valid rows.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-end gap-3">
-          <Button variant="outline" onClick={download}>Download CSV template</Button>
+          <Button variant="outline" onClick={() => void downloadExcel()}>Download Excel Template (.xlsx)</Button>
+          <Button variant="outline" onClick={() => downloadFile(new Blob([importColumns[kind].join(",") + "\r\n"], { type: "text/csv" }), "csv")}>Download CSV Template (.csv)</Button>
           <div>
-            <Label htmlFor={`content-import-${kind}`}>Upload CSV</Label>
-            <Input id={`content-import-${kind}`} type="file" accept=".csv,text/csv" disabled={busy}
+            <Label htmlFor={`content-import-${kind}`}>Upload File</Label>
+            <Input id={`content-import-${kind}`} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";

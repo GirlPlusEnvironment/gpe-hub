@@ -491,3 +491,78 @@ test("Team Review sidebar opens URL-backed Camp Admin workspace tabs", async ({ 
   await page.getByRole("tab", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Admin Operations" })).toBeVisible();
 });
+
+for (const width of [390, 768, 1024, 1280, 1440]) {
+  test(`Hub Members keeps all row actions readable at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 950 });
+    await installAdminSupabaseStubs(page);
+    await page.route("**/rest/v1/hub_point_rules?**", (route) => route.fulfill({ json: [] }));
+    await page.route("**/rest/v1/rpc/admin_get_hub_member_roster", (route) => route.fulfill({ json: [{
+      participant_key: "profile:responsive-test",
+      total_count: 1,
+      profile_id: testUser.id,
+      display_name: "Responsive Test Member",
+      email: "long-administrative-fixture-address@example.test",
+      hub_profile_status: "hub_active",
+      hub_account_status: "auth_confirmed",
+      neon_membership_status: "membership_record_without_neon_id",
+      neon_account_status: "linked",
+      neon_membership_id: "123456789",
+      reconciliation_status: "needs_reconciliation",
+      identity_confidence: "high",
+      invitation_status: "pending",
+      current_hub_points: 12345,
+      current_season_points: 6789,
+      current_camp_points: 4321,
+      last_activity_at: "2026-07-22T00:00:00Z",
+      past_actions_count: 24,
+    }] }));
+    await page.goto("/admin/hub-members");
+    for (const label of ["Details", "Edit Profile", "Award"]) {
+      const button = page.getByRole("button", { name: label, exact: true });
+      await expect(button).toBeVisible();
+      await expect(button).toHaveCSS("white-space", "nowrap");
+      await expect(button).toHaveCSS("flex-shrink", "0");
+      expect(await button.evaluate((element) => element.getBoundingClientRect().width >= 80 && element.scrollWidth <= element.clientWidth)).toBe(true);
+    }
+    await expectNoHorizontalOverflow(page);
+  });
+}
+
+test("Admin Excel template and CSV feed the same bulk import preview", async ({ page }) => {
+  await installAdminSupabaseStubs(page);
+  await page.route("**/rest/v1/listing_flags?**", (route) => route.fulfill({ json: [] }));
+  await page.route("**/rest/v1/hub_test_record_archive?**", (route) => route.fulfill({ json: [] }));
+  const requests: unknown[] = [];
+  await page.route("**/rest/v1/rpc/admin_import_hub_content", (route) => {
+    requests.push(route.request().postDataJSON().p_rows);
+    return route.fulfill({ json: [{ row: 1, status: "ready" }] });
+  });
+
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Bulk upload events" }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download Excel Template (.xlsx)" }).click(),
+  ]);
+  const Excel = (await import("exceljs-community")).default;
+  const workbook = new Excel.Workbook();
+  await workbook.xlsx.readFile((await download.path())!);
+  const sheet = workbook.getWorksheet("Upload")!;
+  sheet.getRow(2).values = ["Fixture", "First line\nSecond line", new Date("2027-01-12T00:00:00Z"),
+    0.5, "", "", "America/Chicago", "Online", "", "", "draft"];
+  const upload = page.getByLabel("Upload File");
+  await upload.setInputFiles({
+    name: "fixture.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: Buffer.from(await workbook.xlsx.writeBuffer()),
+  });
+  await expect.poll(() => requests.length).toBe(1);
+  await upload.setInputFiles({
+    name: "fixture.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from('title,description,date,time,end_date,end_time,timezone,location,virtual_url,registration_url,status\nFixture,"First line\nSecond line",2027-01-12,12:00,,,America/Chicago,Online,,,draft'),
+  });
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[0]).toEqual(requests[1]);
+});

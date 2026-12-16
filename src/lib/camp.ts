@@ -1069,6 +1069,7 @@ export async function getModerationQueueItems() {
       supabase
         .from("posts")
         .select("id,title,description,user_id,created_at,is_hidden,is_removed,moderation_status")
+        .eq("test_archived", false)
         .order("created_at", { ascending: false })
         .limit(25),
       supabase
@@ -1079,6 +1080,7 @@ export async function getModerationQueueItems() {
       supabase
         .from("listings")
         .select("id,title,description,submitted_by,status,is_removed,is_hidden,moderation_status,created_at")
+        .eq("test_archived", false)
         .order("created_at", { ascending: false })
         .limit(25),
       supabase

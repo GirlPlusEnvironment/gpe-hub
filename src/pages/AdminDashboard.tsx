@@ -34,6 +34,8 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [allowed, setAllowed] = useState(false);
 
+  const [showTestRecords, setShowTestRecords] = useState(false);
+  const [archivedIds, setArchivedIds] = useState<string[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [flags, setFlags] = useState<FlagRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +65,10 @@ export default function AdminDashboard() {
 
     if (lErr) throw lErr;
     setListings((listingsData ?? []) as Listing[]);
+    const { data: archived, error: archiveError } = await supabase.from("hub_test_record_archive")
+      .select("record_id").eq("record_type", "listing");
+    if (archiveError) throw archiveError;
+    setArchivedIds((archived ?? []).map((row) => row.record_id));
 
     // Flags: admin-only table
     const { data: flagsData, error: fErr } = await supabase
@@ -215,6 +221,11 @@ export default function AdminDashboard() {
         <BulkHubContent kind="jobs" onImported={() => void loadData().catch((failure) => setError(failure.message))} />
       </div>
 
+      <label className="flex items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" checked={showTestRecords} onChange={(event) => setShowTestRecords(event.target.checked)} />
+        Show Test Records
+      </label>
+
       {error && (
         <div className="rounded-[1.5rem] border-[3px] border-red-500 bg-red-100 p-3 text-sm font-bold text-red-700">
           {error}
@@ -237,7 +248,7 @@ export default function AdminDashboard() {
         </div>
 
         <div className="divide-y-[3px] divide-black">
-          {listings.map((l) => {
+          {listings.filter((listing) => showTestRecords || !archivedIds.includes(listing.id)).map((l) => {
             const listingFlags = flagsByListing.get(l.id) ?? [];
             const openFlags = listingFlags.filter((f) => !f.resolved);
             const review = (l.metadata?.hub_action_review || {}) as Record<string, unknown>;

@@ -43,14 +43,18 @@ export function parseContentCsv(input: string, kind: ImportKind): ImportRow[] {
   }
   if (quoted) throw new Error("A quoted field is missing its closing quote.");
   finishRow();
-  const header = rows.shift();
+  return normalizeContentRows(rows, kind);
+}
+
+export function normalizeContentRows(rows: string[][], kind: ImportKind): ImportRow[] {
+  const [header, ...records] = rows.filter((row) => row.some(Boolean));
   const columns = importColumns[kind] as readonly string[];
   if (!header || !["title", "description"].every((column) => header.includes(column))
     || new Set(header).size !== header.length || header.some((column) => !columns.includes(column))) {
     throw new Error("Use the template’s column names. Title and description are required.");
   }
-  if (rows.length < 1 || rows.length > 100) throw new Error("Upload between 1 and 100 content rows per file.");
-  return rows.map((values, index) => values.length === header.length
+  if (records.length < 1 || records.length > 100) throw new Error("Upload between 1 and 100 content rows per file.");
+  return records.map((values, index) => values.length === header.length
     ? Object.fromEntries(header.map((key, column) => [key, values[column]]))
     : { csv_error: `Record ${index + 2} has a different number of fields than the header.` });
 }

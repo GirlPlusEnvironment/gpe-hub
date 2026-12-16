@@ -1,3 +1,4 @@
+import { isRetiredHubIdentity } from "../_shared/neon-membership.ts";
 import {
   type Json,
   normalizeEmail,
@@ -260,6 +261,9 @@ Deno.serve(async (req) => {
     const sendAnyway = body.sendAnyway === true;
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       return jsonResponse({ status: "invalid_email", message: "Enter a valid email address." }, 400, origin);
+    }
+    if (await isRetiredHubIdentity(email)) {
+      return jsonResponse({ status: "unavailable", message: "This address is unavailable for a Hub invitation." }, 409, origin);
     }
     const rateLimitMessage = await assertInvitationRateLimit({ email, requesterId: requester.id });
     if (rateLimitMessage) {

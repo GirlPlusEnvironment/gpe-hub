@@ -1155,6 +1155,34 @@ async function rememberLookup(email: string, result: MembershipCheckResult, trac
   });
 }
 
+export async function isRetiredHubIdentity(email: string, neonAccountId?: string): Promise<boolean> {
+  const response = await supabaseFetch("rpc/is_retired_hub_identity", {
+    method: "POST",
+    body: JSON.stringify({ p_email: email || null, p_neon_id: neonAccountId || null }),
+  });
+  if (!response.ok) throw new Error("Hub identity availability could not be verified.");
+  return await response.json() === true;
+}
+
+function retiredMembershipDecision(): MembershipCheckResult {
+  return {
+    matched: false,
+    isActiveMember: false,
+    neonAccountId: null,
+    membershipStatus: null,
+    membershipLevel: null,
+    membershipStartAt: null,
+    membershipEndAt: null,
+    hubAccess: "manual_review",
+    outcome: "ambiguous_account",
+    publicState: "ambiguous_match",
+    hubUserLinked: false,
+    requiresManualReview: true,
+    reason: "This Hub identity requires membership support.",
+    lookupSource: "validation",
+  };
+}
+
 export async function resolveMembership(input: MembershipLookupInput): Promise<MembershipCheckResult> {
   const traceId = crypto.randomUUID();
   const suppressTrace = Boolean(input.suppressTrace);
@@ -1203,6 +1231,7 @@ export async function resolveMembership(input: MembershipLookupInput): Promise<M
   }
 
   try {
+    if (await isRetiredHubIdentity(email, suppliedAccountId)) return retiredMembershipDecision();
     let hubProfile = null;
     try {
       hubProfile = authenticatedUserId
@@ -1345,6 +1374,7 @@ export async function resolveMembership(input: MembershipLookupInput): Promise<M
     }
 
     if (!neonAccountId) throw new Error("Neon account could not be resolved.");
+    if (!suppliedAccountId && await isRetiredHubIdentity("", neonAccountId)) return retiredMembershipDecision();
 
     let memberships: Json[] = [];
     try {

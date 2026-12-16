@@ -3,6 +3,7 @@ import {
   extractAccountId,
   findNeonAccountsByEmail,
   getMemberships,
+  isRetiredHubIdentity,
   hasEligibleMembership,
   normalizeEmail,
   pickMembershipSummary,
@@ -239,6 +240,9 @@ Deno.serve(async (req) => {
       return jsonResponse({ message: PUBLIC_MESSAGE, requestAccepted: true }, 200, origin);
     }
 
+    if (await isRetiredHubIdentity(email)) {
+      return jsonResponse({ message: PUBLIC_MESSAGE, requestAccepted: true }, 200, origin);
+    }
     const accounts = await findNeonAccountsByEmail(email);
     const match = resolveAccountMatch(accounts, firstName, lastName);
     if (match.status !== "matched" || !match.neonAccountId) {
@@ -249,6 +253,9 @@ Deno.serve(async (req) => {
       return jsonResponse({ message: PUBLIC_MESSAGE, requestAccepted: true }, 200, origin);
     }
 
+    if (await isRetiredHubIdentity("", match.neonAccountId)) {
+      return jsonResponse({ message: PUBLIC_MESSAGE, requestAccepted: true }, 200, origin);
+    }
     const memberships = await getMemberships(match.neonAccountId);
     if (!hasEligibleMembership(memberships)) {
       console.info("hub activation requested without eligible Neon membership", {

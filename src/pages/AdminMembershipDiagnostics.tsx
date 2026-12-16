@@ -1,3 +1,4 @@
+import { HubEnrollmentStatus } from "@/components/admin/HubEnrollmentStatus";
 import { FormEvent, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, List, RefreshCw, Search, ServerCog, XCircle } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -480,6 +481,7 @@ export default function AdminMembershipDiagnostics() {
     <div className="gpe-page">
       <Header />
       <main className="gpe-page-main space-y-6">
+        <HubEnrollmentStatus showRoster />
         <SectionHeader
           eyebrow={<Sticker accent="cyan">Admin</Sticker>}
           title="Admin Diagnostics"

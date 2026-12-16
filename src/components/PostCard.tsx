@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { MessageSquare, Heart, MoreVertical, Edit, Trash2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ShareDialog } from "@/components/ShareDialog";
 import {
   DropdownMenu,
@@ -35,12 +35,13 @@ import { PollView } from "./PollView";
 
 interface PostCardProps {
   post: Post;
+  expanded?: boolean;
   onLike: (postId: string, hasLiked: boolean) => void;
   onUpdate?: () => void;
   onDelete?: () => void;
 }
 
-export const PostCard = React.memo(function PostCard({ post, onLike, onUpdate, onDelete }: PostCardProps) {
+export const PostCard = React.memo(function PostCard({ post, expanded = false, onLike, onUpdate, onDelete }: PostCardProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -49,6 +50,7 @@ export const PostCard = React.memo(function PostCard({ post, onLike, onUpdate, o
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const postUrl = `/community/post/${post.id}`;
   const isOwner = user?.id === post.user_id;
 
   const formattedDate = useMemo(
@@ -84,7 +86,10 @@ export const PostCard = React.memo(function PostCard({ post, onLike, onUpdate, o
 
   return (
     <TooltipProvider>
-      <Card className="group mb-4 w-full cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-[12px_12px_0_0_#000]" onClick={() => navigate(`/community/post/${post.id}`)}>
+      <Card
+        className={`group mb-4 w-full min-w-0 ${expanded ? "" : "cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:shadow-[12px_12px_0_0_#000]"}`}
+        onClick={expanded ? undefined : () => navigate(postUrl)}
+      >
         <CardHeader className="flex flex-row items-center gap-4 pb-2 relative">
           <div 
             onClick={(e) => {
@@ -139,14 +144,23 @@ export const PostCard = React.memo(function PostCard({ post, onLike, onUpdate, o
         </CardHeader>
         <CardContent className="pb-2">
         <h3 className="mb-2 font-header text-3xl uppercase transition-colors group-hover:text-[#d53f8c]">{post.title}</h3>
-        <p className="line-clamp-3 text-sm font-bold text-black/75">{post.description}</p>
+        <p className={`whitespace-pre-wrap [overflow-wrap:anywhere] text-sm font-bold text-black/75 ${expanded ? "" : "line-clamp-3"}`}>
+          {expanded ? post.description.split(/(https?:\/\/[^\s<>]+)/g).map((part, index) =>
+            index % 2 === 0 ? part : <a key={index} href={part} className="text-primary underline">{part}</a>
+          ) : post.description}
+        </p>
+        {!expanded && (
+          <Link to={postUrl} onClick={(event) => event.stopPropagation()} className="mt-2 inline-block text-sm font-semibold text-primary underline">
+            Read More
+          </Link>
+        )}
         {post.type === 'poll' && (
           <div onClick={(e) => e.stopPropagation()}>
             <PollView post={post} onVote={() => onUpdate?.()} />
           </div>
         )}
         {post.image_url && (
-          <div className="mt-4 rounded-lg overflow-hidden max-h-96 ring-1 ring-border">
+          <div className={`mt-4 rounded-lg ring-1 ring-border ${expanded ? "" : "overflow-hidden max-h-96"}`}>
             <img src={post.image_url} alt={post.title} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
           </div>
         )}

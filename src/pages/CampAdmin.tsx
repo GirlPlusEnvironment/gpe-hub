@@ -1,3 +1,4 @@
+import { BulkHubContent } from "@/components/admin/BulkHubContent";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Archive, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, Eye, Home, Pause, Play, Search, Send, Settings, Shield, Trophy, Users } from "lucide-react";
@@ -2400,6 +2401,13 @@ export default function CampAdmin() {
               </TabsContent>
 
               <TabsContent value="moderation">
+                <div className="mb-4">
+                  <BulkHubContent kind="posts" onImported={() => {
+                    void getModerationQueueItems().then(setModerationItems).catch((failure) => {
+                      setError(failure instanceof Error ? failure.message : "Could not refresh moderation.");
+                    });
+                  }} />
+                </div>
                 <Card>
                   <CardHeader>
                     <Tape>Moderation Center</Tape>

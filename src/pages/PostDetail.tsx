@@ -152,6 +152,7 @@ const PostDetail = () => {
         </div>
 
         <PostCard 
+          expanded
           post={post} 
           onLike={handleLike} 
           onUpdate={loadData}

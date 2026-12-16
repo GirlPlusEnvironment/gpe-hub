@@ -1,8 +1,12 @@
+import { NeonMembershipSync } from "@/components/admin/NeonMembershipSync";
+import { StaffPointReversal } from "@/components/admin/StaffPointReversal";
+import { HubEnrollmentStatus } from "@/components/admin/HubEnrollmentStatus";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Database, ExternalLink, RefreshCw, Search, ShieldAlert, SlidersHorizontal, Trophy, Users } from "lucide-react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import { EditHubMemberProfile } from "@/components/admin/EditHubMemberProfile";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -121,6 +125,7 @@ function createIdempotencyKey(profileId: string) {
 }
 
 export default function AdminHubMembers() {
+  const [editingProfile, setEditingProfile] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [hubStatus, setHubStatus] = useState<HubStatusFilter>("all");
   const [neonStatus, setNeonStatus] = useState<NeonStatusFilter>("all");
@@ -275,6 +280,9 @@ export default function AdminHubMembers() {
         },
       });
       if (error) throw error;
+      if (!data?.ok || !["matched_by_id", "matched_by_email"].includes(data.status)) {
+        throw new Error(`Neon membership could not be confirmed (${statusLabel(data?.status)}).`);
+      }
       await logAdminParticipantAction({
         participantKey: participant.participant_key,
         profileId: participant.profile_id,
@@ -282,7 +290,7 @@ export default function AdminHubMembers() {
         reason: "Admin refreshed Neon status from Hub Members.",
         newState: (data && typeof data === "object" ? data as Record<string, unknown> : {}),
       }).catch(() => null);
-      toast({ title: "Neon refresh prepared", description: "The sync function returned updated status data." });
+      toast({ title: "Neon membership refreshed" });
       await refreshDirectory();
     } catch (err) {
       setError(err);
@@ -319,6 +327,9 @@ export default function AdminHubMembers() {
             </>
           }
         />
+
+        <NeonMembershipSync onRefreshed={() => void loadRoster()} />
+        <HubEnrollmentStatus showRoster invitations />
 
         {error && (
           <div className="rounded-[1.25rem] border-[3px] border-red-500 bg-red-100 p-4 text-sm font-bold text-red-800">
@@ -469,6 +480,7 @@ export default function AdminHubMembers() {
                       <td className="px-3 py-3">
                         <div className="flex justify-end gap-2">
                           <Button size="sm" variant="outline" onClick={() => void openDetail(row.participant_key)}>Details</Button>
+                          {row.profile_id && <Button size="sm" variant="outline" onClick={() => setEditingProfile(row.profile_id)}>Edit Profile</Button>}
                           <Button size="sm" disabled={!row.profile_id} onClick={() => openAward(row)}>
                             <Trophy className="mr-2 h-4 w-4" />
                             Award
@@ -512,6 +524,9 @@ export default function AdminHubMembers() {
           </>
         )}
       </main>
+      {editingProfile && <EditHubMemberProfile key={editingProfile} profileId={editingProfile}
+        onClose={() => setEditingProfile(null)}
+        onSaved={() => { toast({ title: "Profile saved" }); void loadRoster(); }} />}
       <Footer />
 
       <Dialog open={Boolean(detail) || detailLoading} onOpenChange={(open) => !open && setDetail(null)}>
@@ -544,7 +559,8 @@ export default function AdminHubMembers() {
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => openAward(detail.participant)} disabled={!detail.participant.profile_id}>
+                {detail.participant.profile_id && <Button size="sm" variant="outline" onClick={() => { setEditingProfile(detail.participant.profile_id); setDetail(null); }}>Edit Profile</Button>}
+              <Button size="sm" onClick={() => openAward(detail.participant)} disabled={!detail.participant.profile_id}>
                   <Trophy className="mr-2 h-4 w-4" />
                   Award Points
                 </Button>
@@ -558,6 +574,10 @@ export default function AdminHubMembers() {
                 </Button>
               </div>
 
+              {detail.participant.profile_id && <StaffPointReversal
+                key={detail.participant.profile_id}
+                profileId={detail.participant.profile_id}
+                onSaved={() => { void refreshDirectory().then(() => openDetail(detail.participant.participant_key)); }} />}
               <DetailSection title="Point History" empty="No point history found.">
                 {detail.pointHistory.map((entry) => (
                   <div key={entry.transactionId || `${entry.date}-${entry.reason}`} className="rounded-xl border-2 border-black bg-white p-3 text-sm">

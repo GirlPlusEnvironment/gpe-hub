@@ -1,3 +1,4 @@
+import { BulkHubContent } from "@/components/admin/BulkHubContent";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { Link } from "react-router-dom";
@@ -124,6 +125,17 @@ export default function AdminDashboard() {
     await loadData();
   }
 
+  async function publishImportedDraft(listingId: string) {
+    if (!confirm("Publish this imported listing?")) return;
+    try {
+      const { error } = await supabase.rpc("admin_publish_imported_listing", { p_listing_id: listingId });
+      if (error) throw new Error(error.message);
+      await loadData();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not publish the listing.");
+    }
+  }
+
   async function reviewListing(listingId: string, decision: "approve" | "reject") {
     const notes = prompt(decision === "approve" ? "Approval notes (optional)" : "Rejection reason") ?? "";
     if (decision === "reject" && !notes.trim()) return;
@@ -198,6 +210,11 @@ export default function AdminDashboard() {
       />
 
 
+      <div className="flex flex-wrap gap-2">
+        <BulkHubContent kind="events" onImported={() => void loadData().catch((failure) => setError(failure.message))} />
+        <BulkHubContent kind="jobs" onImported={() => void loadData().catch((failure) => setError(failure.message))} />
+      </div>
+
       {error && (
         <div className="rounded-[1.5rem] border-[3px] border-red-500 bg-red-100 p-3 text-sm font-bold text-red-700">
           {error}
@@ -262,6 +279,8 @@ export default function AdminDashboard() {
                     <span className="inline-flex items-center rounded-full border-[2px] border-black bg-yellow-100 px-3 py-1 text-xs font-black text-yellow-900">
                       Pending review
                     </span>
+                  ) : l.status === "draft" && !l.is_removed ? (
+                    <span className="inline-flex rounded-full border-2 border-black bg-gray-100 px-3 py-1 text-xs font-black">Draft</span>
                   ) : l.is_removed ? (
                     <span className="inline-flex items-center rounded-full border-[2px] border-black bg-red-100 px-3 py-1 text-xs font-black text-red-800">
                       Removed
@@ -278,6 +297,9 @@ export default function AdminDashboard() {
                 </div>
 
                 <div className="flex flex-wrap justify-start gap-2 md:col-span-3 md:justify-end">
+                  {l.status === "draft" && Boolean(l.metadata?.admin_import_batch_id) && !l.is_removed && (
+                    <Button variant="outline" size="sm" onClick={() => void publishImportedDraft(l.id)}>Publish draft</Button>
+                  )}
                   {pendingReview && (
                     <>
                       <Button variant="outline" size="sm" onClick={() => reviewListing(l.id, "approve")}>

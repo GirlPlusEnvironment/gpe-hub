@@ -203,6 +203,9 @@ verify_jwt = true
 [functions.admin-petition-reconciliation]
 verify_jwt = true
 
+[functions.admin-hub-enrollment]
+verify_jwt = false
+
 [functions.admin-hub-participants-neon-sync]
 verify_jwt = true
 

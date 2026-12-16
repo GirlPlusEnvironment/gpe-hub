@@ -344,7 +344,7 @@ export async function fetchAdminMentorshipListings() {
 export async function fetchAdminCabinMembers() {
   const { data, error } = await supabase
     .from("hub_cabin_members")
-    .select("*, gpe_cabins(id,name,season_id,conversation_id,status), profiles(full_name,username,email)")
+    .select("*, gpe_cabins(id,name,season_id,conversation_id,status), profiles(full_name,username)")
     .order("created_at", { ascending: false })
     .limit(100);
 

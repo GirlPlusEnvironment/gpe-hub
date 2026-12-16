@@ -4,6 +4,7 @@ import {
   extractRows,
   findNeonAccountsByEmail,
   getMemberships,
+  isEligibleMembership,
   neonFetch,
   pickMembershipSummary,
   safeError,
@@ -16,7 +17,7 @@ declare const Deno: {
   serve(handler: (req: Request) => Response | Promise<Response>): void;
 };
 
-type SyncMode = "participant" | "bulk_page";
+type SyncMode = "participant" | "bulk_page" | "email_preview" | "email_apply";
 
 type ParticipantRequest = {
   mode?: SyncMode;
@@ -26,6 +27,8 @@ type ParticipantRequest = {
   neonAccountId?: string | null;
   page?: number;
   pageSize?: number;
+  expectedAuthEmail?: string;
+  confirmed?: boolean;
 };
 
 function normalizeEmail(value: unknown) {
@@ -105,6 +108,7 @@ async function upsertMembershipCache(args: {
   normalizedEmail?: string | null;
   neonAccountId: string;
   neonMembershipId?: string | null;
+  active: boolean;
   membershipStatus?: string | null;
   membershipLevel?: string | null;
   membershipStartAt?: string | null;
@@ -115,12 +119,12 @@ async function upsertMembershipCache(args: {
     normalized_email: args.normalizedEmail || null,
     neon_account_id: args.neonAccountId,
     neon_membership_id: args.neonMembershipId || null,
-    is_active: ["active", "current"].some((status) => String(args.membershipStatus || "").toLowerCase().includes(status)),
+    is_active: args.active,
     membership_level: args.membershipLevel || null,
     membership_status: args.membershipStatus || null,
     starts_at: args.membershipStartAt || null,
     expires_at: args.membershipEndAt || null,
-    access_state: ["active", "current"].some((status) => String(args.membershipStatus || "").toLowerCase().includes(status)) ? "active" : "inactive",
+    access_state: args.active ? "active" : "inactive",
     source: "neon",
     last_verified_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
@@ -138,13 +142,14 @@ async function upsertMembershipCache(args: {
 async function patchProfile(args: {
   profileId?: string | null;
   neonAccountId?: string | null;
+  active: boolean;
   membershipStatus?: string | null;
   membershipLevel?: string | null;
   membershipStartAt?: string | null;
   membershipEndAt?: string | null;
 }) {
   if (!args.profileId) return null;
-  const accessState = ["active", "current"].some((status) => String(args.membershipStatus || "").toLowerCase().includes(status)) ? "active" : "inactive";
+  const accessState = args.active ? "active" : "inactive";
   const res = await supabaseFetch(`profiles?id=eq.${encodeURIComponent(args.profileId)}`, {
     method: "PATCH",
     headers: { Prefer: "return=representation" },
@@ -174,8 +179,23 @@ async function refreshDirectory() {
 }
 
 async function syncParticipant(body: ParticipantRequest) {
-  const normalizedEmail = normalizeEmail(body.email);
-  const match = await resolveAccount({ email: normalizedEmail, neonAccountId: body.neonAccountId });
+  const participantKey = String(body.participantKey || "");
+  if (!participantKey) throw new Error("A directory participant is required.");
+  const params = new URLSearchParams({
+    select: "participant_key,profile_id,normalized_email,neon_account_id,reconciliation_status",
+    participant_key: `eq.${participantKey}`,
+    limit: "1",
+  });
+  const response = await supabaseFetch(`hub_participant_directory?${params}`);
+  if (!response.ok) throw new Error("Could not load the participant directory record.");
+  const [participant] = await response.json() as Json[];
+  if (!participant) throw new Error("Participant not found. Refresh the directory first.");
+  if (participant.reconciliation_status === "needs_reconciliation") {
+    return { ok: false, status: "needs_reconciliation", participantKey };
+  }
+  const normalizedEmail = normalizeEmail(participant.normalized_email);
+  const profileId = firstString(participant, ["profile_id"]);
+  const match = await resolveAccount({ email: normalizedEmail, neonAccountId: firstString(participant, ["neon_account_id"]) });
   if (!match.accountId || match.ambiguous) {
     return {
       ok: !match.ambiguous,
@@ -187,15 +207,19 @@ async function syncParticipant(body: ParticipantRequest) {
 
   const memberships = await getMemberships(match.accountId);
   const summary = pickMembershipSummary(memberships);
-  const active = memberships.find((membership) => {
-    const status = firstString(membership, ["status", "membershipStatus", "currentMembershipStatus", "statusName"]).toLowerCase();
-    return status.includes("active") || status.includes("current") || membership.isActive === true;
-  }) || memberships[0] || null;
-  const neonMembershipId = membershipId(active);
+  const activeMembership = memberships.find(isEligibleMembership);
+  const neonMembershipId = membershipId(activeMembership || memberships[0]);
+  const existing = await supabaseFetch(`membership_access?select=user_id&neon_account_id=eq.${encodeURIComponent(match.accountId)}&limit=1`);
+  if (!existing.ok) throw new Error("Could not verify the existing Neon link.");
+  const [cached] = await existing.json() as Json[];
+  const previousLink = cached ? firstString(cached, ["user_id"]) : "";
+  if (previousLink && profileId && previousLink !== profileId) {
+    return { ok: false, status: "needs_reconciliation", participantKey };
+  }
 
-  const [membershipCache, profilePatch] = await Promise.all([
-    upsertMembershipCache({
-      profileId: body.profileId || null,
+  const membershipCache = await upsertMembershipCache({
+      profileId: profileId || previousLink || null,
+      active: Boolean(activeMembership),
       normalizedEmail,
       neonAccountId: match.accountId,
       neonMembershipId,
@@ -203,16 +227,16 @@ async function syncParticipant(body: ParticipantRequest) {
       membershipLevel: summary.membershipLevel,
       membershipStartAt: summary.membershipStartAt,
       membershipEndAt: summary.membershipEndAt,
-    }),
-    patchProfile({
-      profileId: body.profileId || null,
+    });
+  const profilePatch = await patchProfile({
+      profileId: profileId || null,
+      active: Boolean(activeMembership),
       neonAccountId: match.accountId,
       membershipStatus: summary.membershipStatus,
       membershipLevel: summary.membershipLevel,
       membershipStartAt: summary.membershipStartAt,
       membershipEndAt: summary.membershipEndAt,
-    }),
-  ]);
+    });
 
   const directory = await refreshDirectory();
 
@@ -230,19 +254,151 @@ async function syncParticipant(body: ParticipantRequest) {
   };
 }
 
-async function syncBulkPage(body: ParticipantRequest) {
-  const page = Math.max(Number(body.page || 1), 1);
-  const pageSize = Math.min(Math.max(Number(body.pageSize || 100), 1), 200);
-  const result = await neonFetch(`/accounts?page=${page}&pageSize=${pageSize}`, { method: "GET" }, "admin_participant_bulk_accounts_page") as Json;
+async function syncBulkPage(body: ParticipantRequest, adminId: string) {
+  const page = Number(body.page || 1);
+  const pageSize = 12;
+  if (!Number.isSafeInteger(page) || page < 1) throw new Error("Invalid Neon page.");
+  const result = await neonFetch("/accounts/search", {
+    method: "POST",
+    body: JSON.stringify({
+      searchFields: [],
+      outputFields: ["Account ID", "Email 1"],
+      pagination: { currentPage: page, pageSize, sortColumn: "Account ID", sortDirection: "ASC" },
+    }),
+  }, "admin_participant_bulk_accounts_page") as Json;
   const rows = extractRows(result);
-  return {
-    ok: true,
-    status: "bulk_page_read_only",
-    page,
-    pageSize,
-    accountCount: rows.length,
-    message: "Bulk account pagination is prepared. Field mapping should be verified against live Neon account payloads before enabling automatic cache writes.",
+  const pagination = result.pagination as Json | undefined;
+  const totalPages = Number(pagination?.totalPages);
+  const lastPage = Number.isInteger(totalPages) && totalPages >= 0 ? page >= totalPages : rows.length < pageSize;
+  if (!rows.length && !pagination && !Array.isArray(result.searchResults)) {
+    throw new Error("Neon returned an unrecognized search page.");
+  }
+
+  const accounts = rows.map((row) => ({ id: extractAccountId(row), email: normalizeEmail(firstString(row, ["Email 1", "email", "email1"])) }));
+  if (accounts.some((account) => !/^\d+$/.test(account.id))) {
+    throw new Error("Neon search returned a record without a recognized account ID.");
+  }
+  const fresh = new Map<string, string>();
+  if (accounts.length) {
+    const cached = await supabaseFetch(`membership_access?select=neon_account_id,normalized_email,last_verified_at&source=eq.neon&neon_account_id=in.(${accounts.map((account) => account.id).join(",")})`);
+    if (!cached.ok) throw new Error("Could not read cached Neon memberships.");
+    for (const record of await cached.json() as Json[]) {
+      if (Date.parse(String(record.last_verified_at)) >= Date.now() - 24 * 60 * 60 * 1000) {
+        fresh.set(String(record.neon_account_id), normalizeEmail(record.normalized_email));
+      }
+    }
+  }
+  const updates: Json[] = [];
+  let failures = 0;
+  const checkedAt = new Date().toISOString();
+  for (let start = 0; start < accounts.length; start += 3) {
+    const group = accounts.slice(start, start + 3).filter((account) => fresh.get(account.id) !== account.email);
+    const checked = await Promise.allSettled(group.map(async (account) => {
+      const memberships = await getMemberships(account.id);
+      const active = memberships.find(isEligibleMembership);
+      const summary = pickMembershipSummary(memberships);
+      return {
+        neon_account_id: account.id,
+        normalized_email: account.email || null,
+        neon_membership_id: membershipId(active || memberships[0]) || null,
+        is_active: Boolean(active),
+        membership_level: summary.membershipLevel,
+        membership_status: summary.membershipStatus,
+        starts_at: summary.membershipStartAt,
+        expires_at: summary.membershipEndAt,
+        access_state: active ? "active" : "inactive",
+        source: "neon",
+        last_verified_at: checkedAt,
+        updated_at: checkedAt,
+      };
+    }));
+    for (const lookup of checked) {
+      if (lookup.status === "fulfilled") updates.push(lookup.value);
+      else failures++;
+    }
+  }
+  if (updates.length) {
+    // Omitting user_id preserves existing stable links during the merge.
+    const write = await supabaseFetch("membership_access?on_conflict=neon_account_id", {
+      method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal,missing=default" },
+      body: JSON.stringify(updates),
+    });
+    if (!write.ok) throw new Error("Could not save the Neon membership page.");
+  }
+  let directory = null;
+  if (!failures && lastPage) directory = await refreshDirectory();
+  const status = failures ? "page_incomplete" : "page_synced";
+  const audit = await supabaseFetch("admin_action_audit_log", {
+    method: "POST",
+    body: JSON.stringify({
+      admin_id: adminId, action: "neon_membership_page_sync",
+      new_state: { page, status, checkedAt, processed: updates.length, failures, lastPage, directoryRefreshed: Boolean(directory) },
+    }),
+  });
+  if (!audit.ok) throw new Error("The Neon page could not be recorded in the audit log.");
+  return { ok: failures === 0, status, page, rowCount: rows.length, failures, nextPage: failures ? page : lastPage ? null : page + 1, checkedAt };
+}
+
+async function changeHubEmail(body: ParticipantRequest, adminId: string) {
+  const profileId = String(body.profileId || "");
+  const email = normalizeEmail(body.email);
+  if (!/^[a-f0-9-]{36}$/i.test(profileId) || email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    throw new Error("Enter a valid profile and email address.");
+  }
+  const action = async (name: string) => {
+    const response = await supabaseFetch("rpc/service_admin_hub_email_change", {
+      method: "POST",
+      body: JSON.stringify({
+        p_action: name, p_actor: adminId, p_profile: profileId, p_target_email: email,
+        p_expected_auth_email: body.expectedAuthEmail || null,
+      }),
+    });
+    const result = await response.json().catch(() => ({})) as Json;
+    if (!response.ok) throw new Error(firstString(result, ["message"]) || "The email change could not be verified.");
+    return result;
   };
+  const identity = await action("inspect");
+  const neonId = firstString(identity, ["neonAccountId"]);
+  let neonEmail = "";
+  // If Auth already changed, finish the recorded operation without contacting Neon again.
+  const needsAuthChange = identity.authEmail !== email;
+  if (needsAuthChange || (body.mode === "email_preview" && !identity.pending)) {
+    const matches = await findNeonAccountsByEmail(email);
+    if (matches.some((account) => extractAccountId(account) !== neonId)) {
+      throw new Error("The requested email belongs to a different Neon account. Review the identity before changing Hub access.");
+    }
+    if (neonId) {
+      const account = await accountById(neonId);
+      const individual = account.individualAccount as Json | undefined;
+      const company = account.companyAccount as Json | undefined;
+      const contact = company?.primaryContact as Json | undefined;
+      neonEmail = normalizeEmail(firstString(individual || contact || account, ["email1", "email", "Email 1", "primaryEmail"]));
+    }
+  }
+  if (body.mode === "email_preview") {
+    return { ok: true, ...identity, neonEmail: neonEmail || null, neonNeedsReview: Boolean(neonId && neonEmail !== email) };
+  }
+  if (body.confirmed !== true) throw new Error("Confirm the authentication email change first.");
+  if (identity.authEmail === email && identity.profileEmail === email && !identity.pending) return { ok: true, ...identity };
+  await action("begin");
+  if (needsAuthChange) {
+    const base = Deno.env.get("SUPABASE_URL")?.replace(/\/$/, "");
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!base || !key) throw new Error("Auth administration is unavailable.");
+    const authResponse = await fetch(`${base}/auth/v1/admin/users/${profileId}`, {
+      method: "PUT",
+      headers: { apikey: key, authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    if (!authResponse.ok) {
+      throw new Error("Auth did not confirm the update. Preview and retry this same address after reviewing the Auth account.");
+    }
+  }
+  try {
+    return { ok: true, ...(await action("finish")), neonNeedsReview: Boolean(neonId && neonEmail !== email) };
+  } catch {
+    throw new Error("Auth may already use the new email. Preview and confirm this same address again to reconcile the Hub profile.");
+  }
 }
 
 Deno.serve(async (req) => {
@@ -259,7 +415,9 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({})) as ParticipantRequest;
     const mode = body.mode || "participant";
-    const result = mode === "bulk_page" ? await syncBulkPage(body) : await syncParticipant(body);
+    const result = mode === "bulk_page" ? await syncBulkPage(body, user.id)
+      : mode === "email_preview" || mode === "email_apply" ? await changeHubEmail(body, user.id)
+      : await syncParticipant(body);
     return jsonResponse(result, 200, origin);
   } catch (error) {
     console.error("admin-hub-participants-neon-sync", safeError(error));

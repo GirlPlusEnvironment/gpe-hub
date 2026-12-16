@@ -133,10 +133,10 @@ const Index = () => {
   });
   const headingName = welcomeName.split(" ")[0] || "Bestie";
   const totalSeasonPoints = (campHistory?.ledger || [])
-    .filter((row) => !row.reversed_at && row.approval_status !== "reversed" && row.entry_type !== "reversal")
+    .filter((row) => !row.reversed_at && (row.approval_status ?? "approved") === "approved" && row.entry_type !== "reversal")
     .reduce((sum, row) => sum + row.points, 0);
   const approvedActions = (campHistory?.ledger || [])
-    .filter((row) => !row.reversed_at && row.approval_status !== "reversed" && row.entry_type !== "reversal")
+    .filter((row) => !row.reversed_at && (row.approval_status ?? "approved") === "approved" && row.entry_type !== "reversal")
     .length;
   const pendingSubmissions = (campHistory?.submissions || []).filter((submission) => normalizeReviewStatus(submission.review_status) === "pending").length;
   const profilePoints = profile?.points || 0;

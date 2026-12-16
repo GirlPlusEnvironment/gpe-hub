@@ -154,7 +154,7 @@ export default function Leaderboard() {
   const seasonalTitle = season?.name || "Current Season";
   const totalSeasonalPoints = useMemo(
     () => ledger
-      .filter((row) => !row.reversed_at && row.approval_status !== "reversed" && row.entry_type !== "reversal")
+      .filter((row) => !row.reversed_at && (row.approval_status ?? "approved") === "approved" && row.entry_type !== "reversal")
       .reduce((sum, row) => sum + row.points, 0),
     [ledger],
   );
@@ -629,7 +629,7 @@ function SeasonalLeaderboardPanel({
   onOpenChat: (conversationId: string) => void;
 }) {
   const prizes = parsePrizes(season);
-  const activeLedger = ledger.filter((row) => !row.reversed_at && row.approval_status !== "reversed" && row.entry_type !== "reversal");
+  const activeLedger = ledger.filter((row) => !row.reversed_at && (row.approval_status ?? "approved") === "approved" && row.entry_type !== "reversal");
   const completedChallengeIds = new Set(activeLedger.map((row) => row.challenge_id).filter(Boolean));
   const totalSeasonPoints = seasonalLeaderboard.reduce((sum, row) => sum + row.points, 0);
   const totalActions = seasonalLeaderboard.reduce((sum, row) => sum + (row.approved_challenge_count || 0), 0);
@@ -940,11 +940,11 @@ function SeasonRankingsCard({
                   <Avatar className="h-12 w-12 border-[3px] border-black">
                     <AvatarImage src={row.avatar_url || undefined} />
                     <AvatarFallback className="bg-cyan-200 font-black">
-                      {(row.full_name || row.username || row.contact_email).charAt(0).toUpperCase()}
+                      {(row.full_name || row.username || "Hub member").charAt(0).toUpperCase()}
                     </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">
-                    <div className="truncate font-black">{row.full_name || row.username || row.contact_email}</div>
+                    <div className="truncate font-black">{row.full_name || row.username || "Hub member"}</div>
                     <div className="text-xs font-bold uppercase text-black/60">{row.cabin_name || "No cabin yet"}</div>
                   </div>
                 </div>
@@ -1148,7 +1148,7 @@ function BadgesPanel({
   const badges = [
     {
       title: "Season Leader",
-      description: topSeasonMember ? `${topSeasonMember.full_name || topSeasonMember.username || topSeasonMember.contact_email} leads ${season?.name || "the current season"}.` : "Awarded when seasonal rankings begin.",
+      description: topSeasonMember ? `${topSeasonMember.full_name || topSeasonMember.username || "Hub member"} leads ${season?.name || "the current season"}.` : "Awarded when seasonal rankings begin.",
       icon: Trophy,
       accent: "yellow" as const,
     },

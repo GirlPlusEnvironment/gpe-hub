@@ -43,6 +43,21 @@ const HUB_SUPPORTING_COPY =
   "The GPE Community Hub brings together jobs, resources, funding opportunities, mentors, events, and community for Black + Brown femmes in climate.";
 
 const TEMPLATES = {
+  "existing-member-hub-invite": {
+    subject: "{{subject}}",
+    preview: "Activate your Girl Plus Environment Hub access.",
+    heroSymbol: "✦",
+    heroHeading: "THE GPE HUB",
+    heroText: "Your Girl Plus Environment community is here.",
+    eyebrow: "Team GPE",
+    contentHeading: "YOUR HUB ACCESS",
+    body: '<p style="font-size:16px;line-height:1.65;">Hi {{firstName}},</p><p style="white-space:pre-wrap;font-size:16px;line-height:1.65;">{{introduction}}</p>',
+    ctaLabel: "{{ctaLabel}}",
+    ctaUrl: "{{activationUrl}}",
+    closingNote: "This invitation is part of your Girl Plus Environment membership.",
+    text: "Hi {{firstName}},\n\n{{introduction}}\n\n{{ctaLabel}}: {{activationUrl}}"
+  },
+
   "action-network-petition-thank-you": {
     subject: "Girl, you did that 💖",
     preview: "Your Action Network petition was verified.",
@@ -394,6 +409,10 @@ function renderHtml(template: TemplateDefinition, variables: Record<string, unkn
   return `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${render(template.subject, variables)}</title></head><body style="margin:0;padding:0;background-color:#fbd3d3;color:#000000;font-family:'Courier New',Courier,monospace;"><div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeHtml(template.preview)}</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;background-color:#fbd3d3;"><tr><td align="center" style="padding:40px 16px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:620px;"><tr><td align="center" bgcolor="#000000" style="background-color:#000000;border:3px solid #000000;border-radius:32px 32px 0 0;padding:40px 28px;"><div style="font-size:58px;line-height:1;margin-bottom:16px;color:#ffffff;">${escapeHtml(template.heroSymbol)}</div><div style="font-family:Arial Black,Arial,sans-serif;font-size:38px;line-height:1.05;font-weight:900;text-transform:uppercase;color:#ffffff;">${escapeHtml(template.heroHeading)}</div><p style="max-width:470px;margin:20px auto 0;font-size:17px;line-height:1.6;font-weight:700;color:#ffffff;">${render(template.heroText, variables)}</p></td></tr><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:3px solid #000000;border-top:0;border-radius:0 0 32px 32px;padding:42px 36px;box-shadow:8px 8px 0 #000000;"><div style="display:inline-block;background-color:#67e8f9;border:3px solid #000000;border-radius:999px;padding:7px 14px;font-size:12px;line-height:1;font-weight:700;text-transform:uppercase;">${render(template.eyebrow, variables)}</div><h1 style="margin:24px 0 16px;font-family:Arial Black,Arial,sans-serif;font-size:34px;line-height:1.1;font-weight:900;text-transform:uppercase;color:#000000;">${render(template.contentHeading, variables)}</h1>${render(template.body, variables)}${cta}${standardCtas}${secondary}<p style="margin:28px 0 0;font-size:12px;line-height:1.6;color:#555555;">${render(template.closingNote, variables)}</p></td></tr><tr><td align="center" style="padding:28px 16px 0;"><p style="margin:0;font-size:11px;line-height:1.6;font-weight:700;text-transform:uppercase;color:#000000;">Girl Plus Environment</p></td></tr></table></td></tr></table></body></html>`;
 }
 
+export function previewLifecycleEmail(templateKey: keyof typeof TEMPLATES, variables: Record<string, unknown>) {
+  return renderHtml(TEMPLATES[templateKey], variables);
+}
+
 export async function sendLifecycleEmail(input: LifecycleEmailInput) {
   const template = TEMPLATES[input.templateKey];
   const supabaseUrl = (env("GPE_SUPABASE_URL") || env("SUPABASE_URL")).replace(/\/$/, "");
@@ -429,7 +448,7 @@ export async function sendLifecycleEmail(input: LifecycleEmailInput) {
         sourceId: input.sourceId || null,
         idempotencyKey: input.idempotencyKey,
         category: input.category,
-        subject: render(template.subject, variables),
+        subject: input.templateKey === "existing-member-hub-invite" ? String(input.variables.subject || "") : render(template.subject, variables),
         html: renderHtml(template, variables),
         text: render(template.text, variables),
         variables

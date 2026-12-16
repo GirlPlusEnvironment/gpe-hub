@@ -19,7 +19,7 @@ type AuthProviderProps = {
 };
 
 const PROFILE_FIELDS =
-  "id, email, username, full_name, first_name, last_name, avatar_url, bio, neon_account_id, member_status, membership_status, membership_level, membership_start_date, membership_end_date, membership_last_synced_at, membership_access_state, account_status, membership_pending_started_at, membership_grace_expires_at, membership_reminder_sent_at, membership_deactivated_at, membership_deactivation_reason, membership_grace_started_at, membership_deadline_at, deletion_scheduled_at, deleted_at, points, created_at, updated_at";
+  "id, username, full_name, first_name, last_name, avatar_url, bio, neon_account_id, member_status, membership_status, membership_level, membership_start_date, membership_end_date, membership_last_synced_at, membership_access_state, account_status, membership_pending_started_at, membership_grace_expires_at, membership_reminder_sent_at, membership_deactivated_at, membership_deactivation_reason, membership_grace_started_at, membership_deadline_at, deletion_scheduled_at, deleted_at, points, created_at, updated_at";
 
 const syncProfileFieldsFromMetadata = async (
   targetUser: User,
@@ -103,7 +103,6 @@ const syncProfileFieldsFromMetadata = async (
         membership_deadline_at: pendingExpiresAt,
         deletion_scheduled_at: existingProfile?.deletion_scheduled_at ?? null,
         deleted_at: existingProfile?.deleted_at ?? null,
-        points: existingProfile?.points ?? 0,
         updated_at: now,
       },
       { onConflict: "id" },
@@ -116,7 +115,7 @@ const syncProfileFieldsFromMetadata = async (
     return existingProfile;
   }
 
-  return data ?? existingProfile;
+  return data ? { ...data, email: nextEmail } : existingProfile;
 };
 
 export const AuthProvider = ({ children }: AuthProviderProps) => {
@@ -166,7 +165,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     }
 
     if (data) {
-      return syncProfileFieldsFromMetadata(targetUser, data);
+      return syncProfileFieldsFromMetadata(targetUser, { ...data, email: targetUser.email?.toLowerCase() ?? null });
     }
 
     const membershipAccessState = (targetUser.user_metadata?.membership_access_state as string | undefined) ?? null;
@@ -216,7 +215,6 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
           : null,
         deletion_scheduled_at: null,
         deleted_at: null,
-        points: 0,
       })
       .select(PROFILE_FIELDS)
       .single();
@@ -226,7 +224,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       return null;
     }
 
-    return insertedProfile ?? null;
+    return insertedProfile ? { ...insertedProfile, email: targetUser.email?.toLowerCase() ?? null } : null;
   }, []);
 
   const loadProfile = useCallback(
